@@ -1,0 +1,11 @@
+.git
+node_modules
+.env
+.DS_Store
+frontend
+*.md
+*.log
+*.local
+**/.git
+**/.env
+**/.DS_Store

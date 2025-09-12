@@ -1,0 +1,74 @@
+substitutions:
+  _SERVICE: rf-backend
+  _REGION: us-central1
+  _DEPLOY: "true"
+  _TAG: "latest"            # <— new
+  _DB_URL: ""
+  # Optional: Cloud SQL instance connection name, e.g. project:region:instance
+  _CLOUDSQL_INSTANCE: ""
+  _JWT_SECRET: ""
+  _MNOTIFY_API_KEY: ""
+  _MNOTIFY_SENDER_ID: "REFTI"
+  _CORS_ORIGINS: "*"
+  _BIRTHDAY_CRON_TOKEN: ""
+  _GIN_MODE: "release"
+  _SUPERUSER_USERNAME: "admin"
+  _SUPERUSER_PASSWORD: "admin123"
+  _BIRTHDAY_SCHEDULER_ENABLE: "false"
+  _TZ: "Africa/Accra"
+  _PORTAL_LOGIN_URL: ""
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "gcr.io/$PROJECT_ID/${_SERVICE}:${_TAG}", "."]
+
+  - name: gcr.io/cloud-builders/docker
+    args: ["push", "gcr.io/$PROJECT_ID/${_SERVICE}:${_TAG}"]
+
+  - name: gcr.io/cloud-builders/gcloud
+    id: deploy-cloud-run
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [[ "${_DEPLOY}" == "true" ]]; then
+          # Fail fast if DB URL is empty to avoid deploying a non-starting revision
+          if [[ -z "${_DB_URL}" ]]; then
+            echo "ERROR: _DB_URL is empty. Set substitutions to a valid Postgres DSN." >&2
+            echo "Examples:" >&2
+            echo "  host=/cloudsql/${_CLOUDSQL_INSTANCE} user=USER password=PASS dbname=DB sslmode=disable connect_timeout=5" >&2
+            echo "  postgres://USER:PASS@HOST:5432/DB?sslmode=disable&connect_timeout=5" >&2
+            exit 1
+          fi
+
+          EXTRA_FLAGS=()
+          # Attach Cloud SQL instance if provided
+          if [[ -n "${_CLOUDSQL_INSTANCE}" ]]; then
+            EXTRA_FLAGS+=("--add-cloudsql-instances=${_CLOUDSQL_INSTANCE}")
+          fi
+
+          gcloud run deploy "${_SERVICE}" \
+            --image "gcr.io/$PROJECT_ID/${_SERVICE}:${_TAG}" \
+            --region "${_REGION}" \
+            --platform managed \
+            --allow-unauthenticated \
+            --set-env-vars=DATABASE_URL="${_DB_URL}" \
+            --set-env-vars=PGCONNECT_TIMEOUT=5 \
+            --set-env-vars=GIN_MODE="${_GIN_MODE}" \
+            --set-env-vars=SUPERUSER_USERNAME="${_SUPERUSER_USERNAME}" \
+            --set-env-vars=SUPERUSER_PASSWORD="${_SUPERUSER_PASSWORD}" \
+            --set-env-vars=BIRTHDAY_SCHEDULER_ENABLE="${_BIRTHDAY_SCHEDULER_ENABLE}" \
+            --set-env-vars=TZ="${_TZ}" \
+            --set-env-vars=JWT_SECRET="${_JWT_SECRET}" \
+            --set-env-vars=MNOTIFY_API_KEY="${_MNOTIFY_API_KEY}" \
+            --set-env-vars=MNOTIFY_SENDER_ID="${_MNOTIFY_SENDER_ID}" \
+            --set-env-vars=CORS_ORIGINS="${_CORS_ORIGINS}" \
+            --set-env-vars=PORTAL_LOGIN_URL="${_PORTAL_LOGIN_URL}" \
+            --set-env-vars=BIRTHDAY_CRON_TOKEN="${_BIRTHDAY_CRON_TOKEN}" \
+            "${EXTRA_FLAGS[@]}"
+        else
+          echo "Skipping deploy (_DEPLOY=${_DEPLOY})"
+        fi
+
+images:
+  - gcr.io/$PROJECT_ID/${_SERVICE}:${_TAG}
